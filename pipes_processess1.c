@@ -1,88 +1,66 @@
-// C program to demonstrate use of fork() and pipe() 
-#include<stdio.h> 
-#include<stdlib.h> 
-#include<unistd.h> 
-#include<sys/types.h> 
-#include<string.h> 
-#include<sys/wait.h> 
-  
-int main() 
-{ 
-    // We use two pipes 
-    // First pipe to send input string from parent 
-    // Second pipe to send concatenated string from child 
-  
-    int fd1[2];  // Used to store two ends of first pipe 
-    int fd2[2];  // Used to store two ends of second pipe 
-  
-    char fixed_str[] = "howard.edu"; 
-    char input_str[100]; 
-    pid_t p; 
-  
-    if (pipe(fd1)==-1) 
-    { 
-        fprintf(stderr, "Pipe Failed" ); 
-        return 1; 
-    } 
-    if (pipe(fd2)==-1) 
-    { 
-        fprintf(stderr, "Pipe Failed" ); 
-        return 1; 
-    } 
-  
-    printf("Enter a string to concatenate:");
-    scanf("%s", input_str); 
-    p = fork(); 
-  
-    if (p < 0) 
-    { 
-        fprintf(stderr, "fork Failed" ); 
-        return 1; 
-    } 
-  
-    // Parent process 
-    else if (p > 0) 
-    { 
-  
-        close(fd1[0]);  // Close reading end of pipes 
-        close(fd2[0]);
-  
-        // Write input string and close writing end of first 
-        // pipe. 
-        write(fd1[1], input_str, strlen(input_str)+1); 
-        
-  
-        // Wait for child to print the concatenated string 
-        wait(NULL); 
-  
-        close(fd2[1]); // Close writing end of pipes 
-        close(fd1[1]); 
-    } 
-  
-    // child process 
-    else
-    { 
-        close(fd1[1]);  // Close writing end of first pipes 
-        close(fd2[1]); 
-      
-        // Read a string using first pipe 
-        char concat_str[100]; 
-        read(fd1[0], concat_str, 100); 
-  
-        // Concatenate a fixed string with it 
-        int k = strlen(concat_str); 
-        int i; 
-        for (i=0; i<strlen(fixed_str); i++) 
-            concat_str[k++] = fixed_str[i]; 
-  
-        concat_str[k] = '\0';   // string ends with '\0' 
-  
-        printf("Concatenated string %s\n", concat_str);
-        // Close both reading ends 
-        close(fd1[0]); 
-        close(fd2[0]); 
+// pipes_processes1.c
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <string.h>
+#include <sys/wait.h>
 
-  
-        exit(0); 
-    } 
-} 
+int main(void) {
+    int fd1[2], fd2[2];          // fd1: P1->P2, fd2: P2->P1
+    char fixed1[] = "howard.edu";
+    char fixed2[] = "gobison";   // change to "gobison.org" if required
+    char input[200];
+
+    if (pipe(fd1) == -1 || pipe(fd2) == -1) { perror("pipe"); return 1; }
+
+    pid_t p = fork();
+    if (p < 0) { perror("fork"); return 1; }
+
+    if (p > 0) {
+        // Parent (P1): send first input, receive back, append fixed2
+        close(fd1[0]); // unused
+        close(fd2[1]); // unused
+
+        printf("Other string is: %s\n", fixed1);
+        printf("Input : ");
+        fflush(stdout);
+        if (scanf("%199s", input) != 1) { fprintf(stderr, "read error\n"); return 1; }
+
+        write(fd1[1], input, strlen(input) + 1);
+
+        char back[600] = {0};
+        if (read(fd2[0], back, sizeof(back) - 1) <= 0) { fprintf(stderr, "pipe read error\n"); return 1; }
+
+        printf("Output : %s%s\n", back, fixed2);
+
+        close(fd1[1]);
+        close(fd2[0]);
+        wait(NULL);
+    } else {
+        // Child (P2): recv, append fixed1, print; prompt 2nd input; append and send back
+        close(fd1[1]); // unused
+        close(fd2[0]); // unused
+
+        char recv[200] = {0};
+        if (read(fd1[0], recv, sizeof(recv) - 1) <= 0) { fprintf(stderr, "pipe read error\n"); exit(1); }
+
+        char concat[400];
+        snprintf(concat, sizeof(concat), "%s%s", recv, fixed1);
+        printf("Output : %s\n", concat);
+
+        char second[200];
+        printf("Input : ");
+        fflush(stdout);
+        if (scanf("%199s", second) != 1) { fprintf(stderr, "read error\n"); exit(1); }
+
+        char sendback[600];
+        snprintf(sendback, sizeof(sendback), "%s%s", concat, second);
+        write(fd2[1], sendback, strlen(sendback) + 1);
+
+        close(fd1[0]);
+        close(fd2[1]);
+        exit(0);
+    }
+    return 0;
+}
